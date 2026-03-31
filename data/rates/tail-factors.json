@@ -1,0 +1,22 @@
+{
+  "description": "Ultimate tail factors — applied at 120+ months to account for development beyond the oldest diagonal",
+  "basis": "Industry benchmark tail factors from ISO/NCCI; reviewed annually",
+  "as_of": "2026-01-01",
+  "tail_factors": {
+    "commercial-auto": {
+      "120_to_ultimate": 1.025,
+      "source": "ISO commercial auto industry development patterns",
+      "notes": "Relatively short-tailed line; tail primarily reflects very late IBNR"
+    },
+    "workers-comp": {
+      "120_to_ultimate": 1.085,
+      "source": "NCCI workers compensation industry development",
+      "notes": "Longer tail due to permanent disability and medical cost inflation"
+    },
+    "general-liability": {
+      "120_to_ultimate": 1.120,
+      "source": "ISO general liability industry development patterns",
+      "notes": "Longest tail in portfolio; reflects latent claims and extended litigation"
+    }
+  }
+}

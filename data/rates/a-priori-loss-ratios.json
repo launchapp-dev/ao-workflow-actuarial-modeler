@@ -1,0 +1,22 @@
+{
+  "description": "A priori expected loss ratios used as Bornhuetter-Ferguson complements",
+  "basis": "Blend of prior year actuarial indications and industry benchmarks",
+  "as_of": "2026-01-01",
+  "loss_ratios": {
+    "commercial-auto": {
+      "expected_loss_ratio": 0.625,
+      "source": "2025 rate filing indication + 3% trend adjustment",
+      "confidence": "high"
+    },
+    "workers-comp": {
+      "expected_loss_ratio": 0.670,
+      "source": "NCCI industry benchmark for state mix",
+      "confidence": "medium"
+    },
+    "general-liability": {
+      "expected_loss_ratio": 0.580,
+      "source": "Prior year actuarial study + underwriting judgement",
+      "confidence": "medium"
+    }
+  }
+}

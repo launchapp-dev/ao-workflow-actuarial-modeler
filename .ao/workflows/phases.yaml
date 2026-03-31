@@ -1,0 +1,556 @@
+phases:
+  # ─── Data Ingestion & Validation ──────────────────────────────────────────
+
+  ingest-claims:
+    mode: command
+    command:
+      program: python3
+      args: ["-u", "scripts/ingest-claims.py"]
+      cwd_mode: project_root
+      timeout_secs: 120
+
+  validate-claims:
+    mode: agent
+    agent: claims-cleaner
+    directive: |
+      Ingest and validate the raw claims data from data/claims/raw-claims.json.
+
+      Perform full data quality validation:
+      1. Check all required fields are present per claim record
+      2. Validate date formats and logical consistency (report_date >= accident_date)
+      3. Validate financial fields (no negative paid+reserve totals)
+      4. Flag statistical outliers in claim severity (> 3 SD from mean by LOB)
+      5. Assign accident_year from accident_date and development_age_months based on as-of date
+      6. Separate excluded claims from clean claims
+
+      Write:
+      - data/claims/clean-claims.json (all valid claims)
+      - data/claims/data-quality-report.json (summary metrics)
+      - data/claims/excluded-claims.json (rejected records with reasons)
+
+      Check the data quality report. If error_rate > 10%, the data may be too dirty
+      to proceed reliably — document this prominently in your report.
+    capabilities:
+      mutates_state: true
+      writes_files: true
+
+  # ─── Triangle Construction ─────────────────────────────────────────────────
+
+  build-triangles:
+    mode: agent
+    agent: triangle-builder
+    directive: |
+      Read data/claims/clean-claims.json and construct actuarial loss development triangles.
+
+      For each line_of_business present in the clean claims:
+      1. Build a paid loss triangle (cumulative paid losses by AY × development age)
+      2. Build an incurred loss triangle (cumulative incurred losses by AY × development age)
+      3. Build a claim count triangle (cumulative counts by AY × development age)
+
+      Development ages to use: 12, 24, 36, 48, 60, 72, 84, 96, 108, 120 months.
+      The as-of date for the current diagonal is today's date.
+
+      For each triangle file (data/triangles/<lob>-paid-triangle.json,
+      data/triangles/<lob>-incurred-triangle.json, data/triangles/<lob>-count-triangle.json):
+      - Fill cells for all accident years with data at each development age
+      - Mark future periods (where accident year + development age > current date) as null
+      - Compute the current diagonal (most recent data point per accident year)
+      - Sum the total diagonal for reserve estimation
+
+      Also write data/triangles/triangle-index.json listing all triangle files created.
+
+      Note any accident years with missing development ages (gaps in the data) in the
+      triangle-index.json metadata — these may indicate processing errors.
+    capabilities:
+      mutates_state: true
+      writes_files: true
+
+  # ─── Reserve Estimation ────────────────────────────────────────────────────
+
+  estimate-development:
+    mode: agent
+    agent: development-estimator
+    directive: |
+      Read all triangle files listed in data/triangles/triangle-index.json and apply
+      standard actuarial development methods to estimate ultimate losses and IBNR reserves.
+
+      For each line of business:
+
+      Step 1 — Calculate Age-to-Age Factors:
+      For each development column pair (12-24, 24-36, 36-48, etc.), compute:
+      - Individual factors per accident year: F(AY, d) = C(AY, d+1) / C(AY, d)
+      - Volume-weighted average (all years): sum(C(AY,d+1)) / sum(C(AY,d))
+      - 3-year volume-weighted average (most recent 3 years)
+      - Simple average (all years)
+      Flag any individual factor > 2 standard deviations from column mean.
+
+      Step 2 — Select Development Factors:
+      Document your selections in data/triangles/<lob>-development-factors.json.
+      Selection rationale: use volume-weighted all-years unless recent years show
+      a clear trend shift, in which case use 3-year weighted.
+
+      Step 3 — Apply Tail Factor:
+      Read tail factor from data/rates/tail-factors.json.
+      CDF to ultimate for each development age = product of selected factors × tail.
+
+      Step 4 — Chain-Ladder Ultimates:
+      Ultimate(AY) = Latest diagonal value × CDF-to-ultimate at current development age.
+      IBNR(AY) = Ultimate(AY) - Latest diagonal value.
+
+      Step 5 — BF Ultimates:
+      Read a priori loss ratios from data/rates/a-priori-loss-ratios.json.
+      Expected losses = a priori LR × earned premium.
+      BF IBNR = Expected Losses × (1 - 1/CDF).
+      BF Ultimate = Latest diagonal + BF IBNR.
+
+      Step 6 — Credibility Weighting:
+      Apply development-age-based credibility (see system prompt for weights).
+      Selected Ultimate = Z × CL Ultimate + (1-Z) × BF Ultimate.
+
+      Write:
+      - data/triangles/<lob>-development-factors.json
+      - data/triangles/<lob>-ultimates.json
+      - data/triangles/<lob>-reserve-summary.json
+
+      Assess reserve adequacy per the criteria in your system prompt and include
+      reserve_adequacy_assessment in the reserve summary.
+    capabilities:
+      mutates_state: true
+      writes_files: true
+
+  check-reserve-adequacy:
+    mode: agent
+    agent: development-estimator
+    directive: |
+      Read all reserve summary files in data/triangles/ matching pattern *-reserve-summary.json.
+
+      For each line of business, read:
+      - reserve_adequacy_assessment: adequate | marginal | deficient
+      - reserve_development: current selected IBNR minus prior reserve
+      - ultimate_loss_ratio vs expected loss ratio
+
+      Apply overall assessment:
+      - "adequate": ALL lines of business have assessment "adequate"
+      - "marginal": ANY line has "marginal" but NONE have "deficient"
+      - "deficient": ANY line has "deficient"
+
+      For deficient assessments, also check the dollar magnitude:
+      - If reserve deficiency > $5,000,000 across all lines, flag for immediate escalation
+        to Appointed Actuary — this likely requires a restatement.
+      - If deficiency < $5M, document it but continue to rate calculation.
+
+      Return your verdict and a summary of findings across all lines.
+    decision_contract:
+      required_fields: [verdict, reasoning]
+      verdicts:
+        - adequate
+        - marginal
+        - deficient
+
+  generate-reserve-study:
+    mode: agent
+    agent: development-estimator
+    directive: |
+      Produce a formal reserve study report for management and auditors.
+
+      Read all triangle files, development factors, ultimates, and reserve summaries.
+
+      Write reports/reserve-studies/reserve-study-<YYYY-MM>.md with these sections:
+
+      # Actuarial Reserve Study — <Month Year>
+
+      ## Executive Summary
+      <2-3 paragraphs: overall reserve adequacy conclusion, total selected IBNR,
+      comparison to prior reserves, key changes from last period>
+
+      ## Data Summary
+      <Table: LOB, accident years, total claims, earned premium, latest diagonal>
+
+      ## Development Method
+      <Brief description of chain-ladder and BF methods applied>
+
+      ## Loss Development Triangles
+      <Summary table per LOB: latest diagonal, CL ultimate, BF ultimate, selected ultimate, IBNR>
+
+      ## Reserve Adequacy Assessment
+      <Per LOB assessment with rationale; highlight any marginal or deficient lines>
+
+      ## Comparison to Prior Reserves
+      <Table: prior IBNR, current IBNR, development, % change>
+
+      ## Limitations and Assumptions
+      <Data vintage, tail factor source, a priori loss ratio basis>
+
+      ## Actuarial Statement
+      "This reserve study was prepared in accordance with ASOP No. 43 (Property/Casualty
+      Unpaid Claim Estimates). The selected reserves represent our best estimate of
+      unpaid claims obligations as of <as-of date>."
+
+      Also write a machine-readable JSON summary to data/triangles/reserve-study-summary.json.
+    capabilities:
+      mutates_state: false
+      writes_files: true
+
+  escalate-reserve-deficiency:
+    mode: manual
+    directive: |
+      ## RESERVE DEFICIENCY — MANUAL REVIEW REQUIRED
+
+      The automated reserve review identified a DEFICIENT reserve position.
+      This requires immediate review by the Appointed Actuary before proceeding.
+
+      **Required actions before resuming:**
+      1. Review reports/reserve-studies/reserve-study-<date>.md
+      2. Review data/triangles/*-reserve-summary.json for each deficient LOB
+      3. Determine corrective action:
+         - Accept deficiency with documented business justification
+         - Re-run with revised a priori assumptions (update data/rates/a-priori-loss-ratios.json)
+         - Adjust development factor selections (update data/triangles/)
+      4. Notify CFO and Appointed Actuary per company reserve policy
+
+      **Do not file rates until reserve position is resolved.**
+
+      When ready to continue, resume the workflow from the rate-calculation phase.
+
+  # ─── Rate Calculation ──────────────────────────────────────────────────────
+
+  fit-distributions:
+    mode: agent
+    agent: distribution-fitter
+    directive: |
+      Read data/claims/clean-claims.json and fit severity and frequency distributions
+      to the historical loss experience.
+
+      For each line_of_business in the data:
+      1. Extract closed claim paid loss amounts for severity fitting
+         (exclude claims with case_reserve > 0, as they are still open)
+      2. Read earned exposures by accident year from data/rates/exposures.json
+      3. Compute claim frequency by accident year = count / earned_exposure
+
+      Severity fitting:
+      - Fit Lognormal, Pareto, Weibull, and Gamma distributions
+      - Use method of moments for initial parameter estimates
+      - Compute AIC = 2k - 2*ln(L) where k = number of parameters, L = likelihood
+      - Compute KS test: D = max|F_empirical(x) - F_theoretical(x)|
+      - Select distribution with minimum AIC where KS p-value > 0.05
+      - If no distribution passes KS test, select minimum AIC and flag for manual review
+
+      Trend analysis:
+      - Plot (in JSON form) average severity by accident year
+      - Fit linear regression: log(average_severity) ~ accident_year
+      - Annual trend factor = exp(slope coefficient)
+      - Do the same for frequency by accident year
+
+      Write data/rates/distribution-fits.json per your system prompt schema.
+    capabilities:
+      mutates_state: true
+      writes_files: true
+
+  calculate-rate-indication:
+    mode: agent
+    agent: rate-calculator
+    directive: |
+      Execute the full rate indication calculation using the actuarial inputs prepared
+      by prior pipeline phases.
+
+      Read all required inputs:
+      - data/triangles/<lob>-ultimates.json (ultimate losses by AY)
+      - data/rates/exposures.json (earned exposures and premium by AY)
+      - data/rates/rate-level-history.json (rate change history for on-level factors)
+      - data/rates/distribution-fits.json (severity and frequency trends)
+      - data/rates/expense-structure.json (fixed/variable expenses, profit provision)
+      - data/rates/industry-benchmarks.json (industry loss ratios by LOB)
+      - data/rates/a-priori-loss-ratios.json (for credibility complement)
+
+      Execute all 6 steps in your system prompt (on-level premium, loss development,
+      trend, credibility, expense loading, rate indication).
+
+      For the trend period calculation:
+      - Historical loss period midpoint = average of midpoints of experience accident years
+      - Future policy period midpoint = 18 months from today (12-month policies, average 6 months
+        from effective date to midpoint, then 12 months exposure period midpoint)
+
+      Apply the credibility standard: Z = min(1.0, sqrt(total_claims / 1082))
+
+      Write:
+      - data/rates/rate-indication.json (full calculation with all intermediate values)
+      - reports/rate-indication-summary.md (narrative explanation)
+
+      The rate-indication.json must include verdict:
+      decrease | adequate | moderate-increase | significant-increase
+    capabilities:
+      mutates_state: true
+      writes_files: true
+
+  check-rate-indication:
+    mode: agent
+    agent: rate-calculator
+    directive: |
+      Read data/rates/rate-indication.json and evaluate the rate indication result.
+
+      Check:
+      1. The indicated_change_pct field for the final indication percentage
+      2. Whether supporting calculations are internally consistent
+         (credibility factor between 0 and 1, on-level factors > 0, etc.)
+      3. The verdict field: decrease | adequate | moderate-increase | significant-increase
+
+      Apply reasonableness tests:
+      - Indication should be within -30% to +50% range (outside this range is suspect)
+      - Loss ratio should be within 40% to 120% (outside this range is suspect)
+      - Credibility factor should match the claim count (spot check sqrt formula)
+
+      If the indication passes reasonableness, confirm the verdict from rate-indication.json.
+      If there is an internal inconsistency or unreasonable value, return verdict "adequate"
+      with a note that manual review of the calculation is required.
+
+      Return the rate indication verdict and reasoning.
+    decision_contract:
+      required_fields: [verdict, reasoning]
+      verdicts:
+        - decrease
+        - adequate
+        - moderate-increase
+        - significant-increase
+
+  request-additional-data:
+    mode: manual
+    directive: |
+      ## LOW CREDIBILITY — ADDITIONAL DATA REQUESTED
+
+      The rate indication has low credibility (Z < 0.3), meaning fewer than
+      ~979 claims are available (less than 9% of the full credibility standard).
+
+      The indicated rate change is heavily dependent on the industry benchmark rather
+      than company experience. Before filing, consider:
+
+      1. Expanding the experience period (add more accident years to data/claims/raw-claims.json)
+      2. Combining with a larger pool or reinsurance partner's experience
+      3. Using a more granular benchmark from data/rates/industry-benchmarks.json
+      4. Documenting the low credibility prominently in the actuarial memorandum
+
+      **The current indication may still be filed with explicit credibility disclosure.**
+
+      When ready to continue, resume the workflow to proceed with filing preparation.
+
+  # ─── Filing Preparation ────────────────────────────────────────────────────
+
+  prepare-filing:
+    mode: agent
+    agent: filing-preparer
+    directive: |
+      Assemble the complete regulatory rate filing package using all actuarial outputs.
+
+      Read all inputs:
+      - data/rates/rate-indication.json
+      - data/triangles/ (all development factors, ultimates, reserve summaries)
+      - data/rates/distribution-fits.json
+      - data/rates/expense-structure.json
+      - data/rates/exposures.json
+
+      Read the filing metadata from data/rates/filing-config.json to get:
+      - state (e.g., "CA", "TX", "NY")
+      - line_of_business
+      - effective_date (proposed)
+      - company_name, naic_number
+
+      Create the filing directory:
+      reports/rate-filings/<lob>-<state>-<YYYY-MM>/
+
+      Write all 9 filing components listed in your system prompt:
+      1. actuarial-memorandum.md (the main narrative document)
+      2. exhibit-a-loss-triangles.md
+      3. exhibit-b-development-factors.md
+      4. exhibit-c-ultimates.md
+      5. exhibit-d-trend-analysis.md
+      6. exhibit-e-credibility.md
+      7. exhibit-f-expenses.md
+      8. exhibit-g-rate-indication.md
+      9. serff-metadata.json
+
+      In the actuarial memorandum, include a Statement of Actuarial Opinion:
+      "I, [Actuary Name], FCAS, MAAA, am a member of the American Academy of Actuaries
+      and meet the Qualification Standards to issue this Statement. I have relied on
+      data provided by [Company] and have prepared this filing in accordance with
+      applicable Actuarial Standards of Practice."
+
+      Ensure all cross-references between exhibits are correct before completing.
+    capabilities:
+      mutates_state: false
+      writes_files: true
+
+  review-filing:
+    mode: agent
+    agent: reserve-reviewer
+    directive: |
+      Perform a comprehensive senior actuarial review of the complete filing package
+      and reserve study before regulatory submission.
+
+      Review the following in order:
+
+      1. Data Quality Review:
+         - Read data/claims/data-quality-report.json
+         - Were exclusion rates reasonable? Is error documentation adequate?
+
+      2. Triangle Review:
+         - Read data/triangles/*-development-factors.json for each LOB
+         - Are factor selections defensible? Were outliers documented?
+
+      3. Reserve Adequacy Review:
+         - Read data/triangles/*-reserve-summary.json for each LOB
+         - Is the reserve_development year-over-year change reasonable?
+         - Does the ultimate_loss_ratio match industry norms?
+
+      4. Rate Indication Review:
+         - Read data/rates/rate-indication.json
+         - Are all 6 calculation steps present and mathematically correct?
+         - Is the credibility factor appropriate for the claim count?
+
+      5. Filing Package Review:
+         - Scan reports/rate-filings/ for all exhibit files
+         - Is the actuarial memorandum complete and does it reference all exhibits?
+         - Is the Statement of Actuarial Opinion present and properly formatted?
+
+      Write your review memo to reports/reserve-studies/review-memo-<YYYY-MM-DD>.md.
+
+      Return verdict: approved | rework | escalate
+      For rework/escalate: list each issue with description, location, required fix, and priority.
+    decision_contract:
+      required_fields: [verdict, reasoning]
+      verdicts:
+        - approved
+        - rework
+        - escalate
+
+  revise-filing:
+    mode: agent
+    agent: filing-preparer
+    directive: |
+      The senior reviewer identified issues that must be corrected before filing.
+      Read reports/reserve-studies/review-memo-<most recent>.md for the list of required changes.
+
+      For each "blocking" issue:
+      1. Identify which exhibit or calculation needs correction
+      2. Read the relevant source data file (rate-indication.json, ultimates.json, etc.)
+      3. Make the specific correction to the filing exhibit
+      4. Update the actuarial memorandum cross-references if needed
+
+      For each "preferred" (non-blocking) issue:
+      - Apply if feasible without redoing underlying calculations
+      - Document if you are deferring an improvement to the next filing cycle
+
+      After revisions, ensure all 9 filing components are internally consistent
+      and that the actuarial memorandum accurately reflects the revised exhibits.
+
+      Write a revision summary to reports/rate-filings/<filing-dir>/revision-notes.md
+      listing each issue addressed and how it was resolved.
+    capabilities:
+      mutates_state: true
+      writes_files: true
+
+  escalate-filing-review:
+    mode: manual
+    directive: |
+      ## FILING ESCALATED — APPOINTED ACTUARY REVIEW REQUIRED
+
+      The senior reviewer has escalated this filing for Appointed Actuary review.
+      This may be due to:
+      - Reserve deficiency exceeding materiality thresholds
+      - Rate indication exceeding 25% (requires state pre-clearance in many jurisdictions)
+      - Data integrity concerns affecting the reliability of the indication
+
+      **Required before resuming:**
+      1. Read reports/reserve-studies/review-memo-<date>.md for specific concerns
+      2. Appointed Actuary must review and sign off on escalation findings
+      3. Update data/rates/rate-indication.json or triangles as directed
+      4. Document resolution in reports/reserve-studies/escalation-resolution.md
+
+      Resume workflow only after Appointed Actuary sign-off.
+
+  finalize-filing:
+    mode: agent
+    agent: reserve-reviewer
+    directive: |
+      The filing package has been reviewed and approved. Produce final submission artifacts.
+
+      1. Read reports/rate-filings/<most recent filing dir>/serff-metadata.json
+      2. Generate a submission checklist at reports/rate-filings/<dir>/submission-checklist.md:
+
+      # Rate Filing Submission Checklist
+
+      ## Filing Details
+      - Company: <from serff-metadata>
+      - State: <state>
+      - Line of Business: <lob>
+      - Effective Date: <proposed effective date>
+      - Indicated Change: <from rate-indication.json>
+
+      ## Document Checklist
+      - [ ] Actuarial Memorandum (actuarial-memorandum.md)
+      - [ ] Exhibit A: Loss Development Triangles
+      - [ ] Exhibit B: Development Factor Selections
+      - [ ] Exhibit C: Ultimate Loss Summary
+      - [ ] Exhibit D: Trend Analysis
+      - [ ] Exhibit E: Credibility Analysis
+      - [ ] Exhibit F: Expense Analysis
+      - [ ] Exhibit G: Rate Indication Summary
+      - [ ] SERFF Filing Metadata
+
+      ## Actuarial Certification
+      - [ ] Statement of Actuarial Opinion is present
+      - [ ] Reviewing actuary: <from review memo>
+      - [ ] Review date: <from review memo>
+
+      ## Status: READY FOR REGULATORY SUBMISSION
+
+      Mark each checkbox as complete based on verifying the files exist in the filing directory.
+    capabilities:
+      mutates_state: false
+      writes_files: true
+
+  # ─── Scheduled Reserve Updates ─────────────────────────────────────────────
+
+  monthly-reserve-update:
+    mode: command
+    command:
+      program: python3
+      args: ["-u", "scripts/update-monthly-data.py"]
+      cwd_mode: project_root
+      timeout_secs: 180
+
+  generate-loss-development-report:
+    mode: agent
+    agent: development-estimator
+    directive: |
+      This is a quarterly loss development update — not a full reserve study.
+      Read the latest triangles from data/triangles/ and assess how the current diagonal
+      compares to last quarter's projected development.
+
+      For each LOB:
+      1. Compare actual development (this quarter diagonal minus last quarter diagonal)
+         to expected development (prior period diagonal × next selected development factor)
+      2. Compute actual-to-expected ratio (A/E): A/E > 1.1 or < 0.9 is noteworthy
+      3. Check if any factor selections from the last study need revision given new data
+
+      Write reports/reserve-studies/quarterly-development-<YYYY-Q#>.md:
+
+      # Quarterly Loss Development Update — <Quarter Year>
+
+      ## Actual vs Expected Development
+
+      | LOB | AY | Prior Period | Actual Development | Expected Development | A/E Ratio |
+      |---|---|---|---|---|---|
+      <rows for all LOBs and recent accident years>
+
+      ## Factor Revision Indicators
+      <For any LOB with A/E > 1.1 or < 0.9: describe the development anomaly and
+      whether a factor revision is warranted>
+
+      ## Reserve Implications
+      <If significant adverse development: estimate additional IBNR needed
+       If significant favorable development: estimate potential reserve release>
+
+      ## Conclusion
+      <Overall assessment: reserves appear on track / watch list / recommend full study>
+    capabilities:
+      mutates_state: false
+      writes_files: true

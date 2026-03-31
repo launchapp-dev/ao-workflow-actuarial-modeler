@@ -1,0 +1,112 @@
+default_workflow_ref: annual-rate-filing
+
+workflows:
+  # ─── Full Annual Rate Filing Cycle ────────────────────────────────────────
+  - id: annual-rate-filing
+    name: "Annual Rate Filing Pipeline"
+    description: "Full actuarial pipeline: ingest claims, build triangles, estimate reserves, calculate rate indication, and assemble regulatory filing package"
+    phases:
+      - ingest-claims
+      - validate-claims
+      - build-triangles
+      - estimate-development
+      - check-reserve-adequacy:
+          on_verdict:
+            adequate:
+              target: fit-distributions
+            marginal:
+              target: fit-distributions
+            deficient:
+              target: escalate-reserve-deficiency
+      - fit-distributions
+      - calculate-rate-indication
+      - check-rate-indication:
+          on_verdict:
+            decrease:
+              target: prepare-filing
+            adequate:
+              target: prepare-filing
+            moderate-increase:
+              target: prepare-filing
+            significant-increase:
+              target: request-additional-data
+      - prepare-filing
+      - review-filing:
+          on_verdict:
+            approved:
+              target: finalize-filing
+            rework:
+              target: revise-filing
+            escalate:
+              target: escalate-filing-review
+          max_rework_attempts: 2
+      - finalize-filing
+    post_success:
+      merge:
+        strategy: squash
+        target_branch: main
+        create_pr: true
+        auto_merge: true
+        cleanup_worktree: true
+
+  # ─── Monthly Reserve Study ────────────────────────────────────────────────
+  - id: monthly-reserve-update
+    name: "Monthly Reserve Update"
+    description: "Refresh claims data, rebuild triangles, and re-estimate reserves to produce monthly reserve study"
+    phases:
+      - monthly-reserve-update
+      - validate-claims
+      - build-triangles
+      - estimate-development
+      - check-reserve-adequacy:
+          on_verdict:
+            adequate:
+              target: generate-reserve-study
+            marginal:
+              target: generate-reserve-study
+            deficient:
+              target: escalate-reserve-deficiency
+      - generate-reserve-study
+    post_success:
+      merge:
+        strategy: squash
+        target_branch: main
+        create_pr: true
+        auto_merge: true
+        cleanup_worktree: true
+
+  # ─── Quarterly Loss Development Review ───────────────────────────────────
+  - id: quarterly-loss-development
+    name: "Quarterly Loss Development Review"
+    description: "Lightweight quarterly update: refresh data, check actual vs expected development, flag watch-list items"
+    phases:
+      - monthly-reserve-update
+      - validate-claims
+      - build-triangles
+      - generate-loss-development-report
+    post_success:
+      merge:
+        strategy: squash
+        target_branch: main
+        create_pr: true
+        auto_merge: true
+        cleanup_worktree: true
+
+  # ─── Rate Indication Only (no filing) ─────────────────────────────────────
+  - id: rate-indication-only
+    name: "Rate Indication Analysis"
+    description: "Calculate rate indication from existing triangles and data — used for management reporting without triggering a full filing"
+    phases:
+      - fit-distributions
+      - calculate-rate-indication
+      - check-rate-indication:
+          on_verdict:
+            decrease:
+              target: generate-reserve-study
+            adequate:
+              target: generate-reserve-study
+            moderate-increase:
+              target: generate-reserve-study
+            significant-increase:
+              target: request-additional-data
+      - generate-reserve-study

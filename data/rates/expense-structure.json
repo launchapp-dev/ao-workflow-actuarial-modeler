@@ -1,0 +1,45 @@
+{
+  "description": "Expense structure and profit provision for ratemaking",
+  "as_of": "2026-01-01",
+  "lines": {
+    "commercial-auto": {
+      "variable_expenses": {
+        "commissions_pct": 0.120,
+        "premium_taxes_pct": 0.028,
+        "assessments_pct": 0.012,
+        "other_variable_pct": 0.015,
+        "total_variable_pct": 0.175
+      },
+      "fixed_expenses_per_policy": 285.00,
+      "profit_and_contingency_pct": 0.050,
+      "permissible_loss_ratio": 0.775,
+      "notes": "Permissible LR = 1 - 0.175 - 0.050; fixed expenses loaded into indication separately"
+    },
+    "workers-comp": {
+      "variable_expenses": {
+        "commissions_pct": 0.100,
+        "premium_taxes_pct": 0.025,
+        "assessments_pct": 0.018,
+        "other_variable_pct": 0.012,
+        "total_variable_pct": 0.155
+      },
+      "fixed_expenses_per_policy": 420.00,
+      "profit_and_contingency_pct": 0.050,
+      "permissible_loss_ratio": 0.795,
+      "notes": "WC includes ALAE in loss ratio (industry convention)"
+    },
+    "general-liability": {
+      "variable_expenses": {
+        "commissions_pct": 0.130,
+        "premium_taxes_pct": 0.028,
+        "assessments_pct": 0.010,
+        "other_variable_pct": 0.017,
+        "total_variable_pct": 0.185
+      },
+      "fixed_expenses_per_policy": 510.00,
+      "profit_and_contingency_pct": 0.055,
+      "permissible_loss_ratio": 0.760,
+      "notes": "Higher profit provision reflects uncertainty in long-tail GL"
+    }
+  }
+}

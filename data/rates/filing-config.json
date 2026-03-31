@@ -1,0 +1,24 @@
+{
+  "description": "Rate filing configuration — update before triggering annual-rate-filing workflow",
+  "company": {
+    "name": "Apex Commercial Insurance Group",
+    "naic_number": "12345",
+    "state_of_domicile": "DE"
+  },
+  "filing": {
+    "state": "TX",
+    "lines_of_business": ["commercial-auto", "workers-comp", "general-liability"],
+    "proposed_effective_date": "2026-07-01",
+    "experience_period_start": "2019-01-01",
+    "experience_period_end": "2025-12-31",
+    "filing_type": "rate",
+    "serff_tracking_number": null,
+    "filing_description": "Annual commercial lines rate revision based on 7-year experience period"
+  },
+  "actuary": {
+    "name": "Jane Smith, FCAS, MAAA",
+    "title": "Chief Actuary",
+    "company": "Apex Commercial Insurance Group",
+    "qualification": "Fellow of the Casualty Actuarial Society, Member of the American Academy of Actuaries"
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "description": "Earned premium and exposure counts by accident year and line of business",
+  "currency": "USD",
+  "exposure_base": {
+    "commercial-auto": "vehicles",
+    "workers-comp": "payroll_thousands",
+    "general-liability": "revenue_millions"
+  },
+  "accident_years": {
+    "2019": {
+      "commercial-auto": { "earned_premium": 485000, "earned_exposure": 142 },
+      "workers-comp":    { "earned_premium": 612000, "earned_exposure": 8450 },
+      "general-liability": { "earned_premium": 324000, "earned_exposure": 28.5 }
+    },
+    "2020": {
+      "commercial-auto": { "earned_premium": 501000, "earned_exposure": 148 },
+      "workers-comp":    { "earned_premium": 589000, "earned_exposure": 8120 },
+      "general-liability": { "earned_premium": 341000, "earned_exposure": 29.8 }
+    },
+    "2021": {
+      "commercial-auto": { "earned_premium": 528000, "earned_exposure": 155 },
+      "workers-comp":    { "earned_premium": 634000, "earned_exposure": 8740 },
+      "general-liability": { "earned_premium": 362000, "earned_exposure": 31.4 }
+    },
+    "2022": {
+      "commercial-auto": { "earned_premium": 567000, "earned_exposure": 163 },
+      "workers-comp":    { "earned_premium": 681000, "earned_exposure": 9280 },
+      "general-liability": { "earned_premium": 398000, "earned_exposure": 33.7 }
+    },
+    "2023": {
+      "commercial-auto": { "earned_premium": 614000, "earned_exposure": 172 },
+      "workers-comp":    { "earned_premium": 724000, "earned_exposure": 9850 },
+      "general-liability": { "earned_premium": 441000, "earned_exposure": 36.2 }
+    },
+    "2024": {
+      "commercial-auto": { "earned_premium": 658000, "earned_exposure": 181 },
+      "workers-comp":    { "earned_premium": 768000, "earned_exposure": 10420 },
+      "general-liability": { "earned_premium": 487000, "earned_exposure": 39.1 }
+    },
+    "2025": {
+      "commercial-auto": { "earned_premium": 695000, "earned_exposure": 188 },
+      "workers-comp":    { "earned_premium": 812000, "earned_exposure": 10980 },
+      "general-liability": { "earned_premium": 524000, "earned_exposure": 41.8 }
+    }
+  }
+}

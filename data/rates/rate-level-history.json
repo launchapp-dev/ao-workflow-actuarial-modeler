@@ -1,0 +1,32 @@
+{
+  "description": "Historical rate changes by effective date — used to compute on-level premium factors",
+  "notes": "Cumulative level index is relative to 2019-01-01 = 1.000",
+  "rate_changes": {
+    "commercial-auto": [
+      { "effective_date": "2019-01-01", "rate_change_pct": 0.00, "cumulative_level": 1.000 },
+      { "effective_date": "2020-04-01", "rate_change_pct": 4.5,  "cumulative_level": 1.045 },
+      { "effective_date": "2021-07-01", "rate_change_pct": 6.0,  "cumulative_level": 1.108 },
+      { "effective_date": "2022-10-01", "rate_change_pct": 7.5,  "cumulative_level": 1.191 },
+      { "effective_date": "2024-01-01", "rate_change_pct": 5.0,  "cumulative_level": 1.251 },
+      { "effective_date": "2025-04-01", "rate_change_pct": 3.0,  "cumulative_level": 1.288 }
+    ],
+    "workers-comp": [
+      { "effective_date": "2019-01-01", "rate_change_pct": 0.00, "cumulative_level": 1.000 },
+      { "effective_date": "2020-01-01", "rate_change_pct": -2.5, "cumulative_level": 0.975 },
+      { "effective_date": "2021-01-01", "rate_change_pct": 1.0,  "cumulative_level": 0.985 },
+      { "effective_date": "2022-01-01", "rate_change_pct": 3.5,  "cumulative_level": 1.019 },
+      { "effective_date": "2023-01-01", "rate_change_pct": 5.0,  "cumulative_level": 1.070 },
+      { "effective_date": "2024-01-01", "rate_change_pct": 4.0,  "cumulative_level": 1.113 },
+      { "effective_date": "2025-01-01", "rate_change_pct": 2.0,  "cumulative_level": 1.135 }
+    ],
+    "general-liability": [
+      { "effective_date": "2019-01-01", "rate_change_pct": 0.00, "cumulative_level": 1.000 },
+      { "effective_date": "2020-07-01", "rate_change_pct": 8.0,  "cumulative_level": 1.080 },
+      { "effective_date": "2021-07-01", "rate_change_pct": 10.0, "cumulative_level": 1.188 },
+      { "effective_date": "2022-07-01", "rate_change_pct": 9.5,  "cumulative_level": 1.301 },
+      { "effective_date": "2023-07-01", "rate_change_pct": 8.0,  "cumulative_level": 1.405 },
+      { "effective_date": "2024-07-01", "rate_change_pct": 6.0,  "cumulative_level": 1.489 },
+      { "effective_date": "2025-07-01", "rate_change_pct": 5.0,  "cumulative_level": 1.563 }
+    ]
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "description": "Prior period selected IBNR reserves for year-over-year comparison",
+  "as_of": "2025-12-31",
+  "prior_reserves": {
+    "commercial-auto": {
+      "selected_ibnr": 48500,
+      "ultimate_loss_ratio": 0.618,
+      "method": "chain-ladder-bf-blend"
+    },
+    "workers-comp": {
+      "selected_ibnr": 142000,
+      "ultimate_loss_ratio": 0.655,
+      "method": "chain-ladder-bf-blend"
+    },
+    "general-liability": {
+      "selected_ibnr": 387000,
+      "ultimate_loss_ratio": 0.592,
+      "method": "chain-ladder-bf-blend"
+    }
+  },
+  "total_prior_ibnr": 577500
+}

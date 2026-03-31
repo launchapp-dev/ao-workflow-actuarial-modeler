@@ -1,0 +1,22 @@
+{
+  "description": "Industry loss ratio benchmarks used as credibility complements",
+  "source": "ISO, NCCI, and industry surveys — 2025 edition",
+  "as_of": "2025-12-31",
+  "benchmarks": {
+    "commercial-auto": {
+      "industry_loss_ratio": 0.635,
+      "industry_loss_alae_ratio": 0.695,
+      "notes": "Commercial auto frequency has increased 4-6% annually since 2021 due to distracted driving"
+    },
+    "workers-comp": {
+      "industry_loss_ratio": 0.650,
+      "industry_loss_alae_ratio": 0.695,
+      "notes": "NCCI industry data; medical severity trend 4-5% annually"
+    },
+    "general-liability": {
+      "industry_loss_ratio": 0.590,
+      "industry_loss_alae_ratio": 0.665,
+      "notes": "Social inflation driving severity trend 7-9% in casualty lines"
+    }
+  }
+}

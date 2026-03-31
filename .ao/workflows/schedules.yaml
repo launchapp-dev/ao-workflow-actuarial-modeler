@@ -1,0 +1,18 @@
+schedules:
+  # Monthly reserve update — first day of each month at 6am
+  - id: monthly-reserve-refresh
+    cron: "0 6 1 * *"
+    workflow_ref: monthly-reserve-update
+    enabled: true
+
+  # Quarterly loss development review — first day of Jan, Apr, Jul, Oct at 7am
+  - id: quarterly-development-review
+    cron: "0 7 1 1,4,7,10 *"
+    workflow_ref: quarterly-loss-development
+    enabled: true
+
+  # Annual rate filing — February 1st at 8am (gives time to file before Q1 effective dates)
+  - id: annual-rate-filing-trigger
+    cron: "0 8 1 2 *"
+    workflow_ref: annual-rate-filing
+    enabled: true
